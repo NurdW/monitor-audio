@@ -849,6 +849,23 @@ mod tests {
     }
 
     #[test]
+    fn audio_from_a_helper_process_follows_the_window_that_spawned_it() {
+        let mut entry = route_entry("1000", "SAMSUNG");
+        entry.appkeys.insert("discord".into());
+        let mut state = state_with("w1", entry);
+        let mut stream = stream("5", "47", "1001");
+        stream.appkeys.insert("discord".into());
+        stream.parent_pids.insert("1000".into());
+        let snap = snapshot(vec![stream]);
+        let recorder = Recorder::default();
+        assert_eq!(state.apply_window("w1", "test", false, &snap, &recorder, &quiet), 1);
+        assert_eq!(
+            recorder.moves.borrow().as_slice(),
+            &[("5".to_string(), "alsa.hdmi".to_string())]
+        );
+    }
+
+    #[test]
     fn a_window_on_the_tv_moves_its_stream_to_the_tv() {
         let mut state = state_with("w1", route_entry("100", "SAMSUNG"));
         let snap = snapshot(vec![stream("5", "47", "100")]);

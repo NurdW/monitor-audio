@@ -35,6 +35,10 @@ pub struct Stream {
     /// own silent stream apart from a stranger's needs the exact text: folding
     /// "monitor-audio-keepalive" leaves "keepalive", which matches nothing.
     pub raw: BTreeSet<String>,
+    /// Processes above `pids`: parents and grandparents. Electron apps play audio
+    /// from a helper process that never owns the window, so the window's own pid
+    /// never appears on their streams.
+    pub parent_pids: BTreeSet<String>,
 }
 
 /// `[name, description]` pairs, in the order pactl listed them: the first match

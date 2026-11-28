@@ -219,6 +219,15 @@ pub fn stream_belongs(
         // demanding a title match there would leave ordinary players silent.
         return if has_rival { title_match(stream, route) } else { true };
     }
+    // A child of the process that owns the window. Discord plays its notification
+    // sounds from a helper, so the window's pid is never on the stream and the
+    // audio used to be abandoned to whatever PipeWire's default happened to be.
+    // The application name has to agree as well, or a program launched from a
+    // terminal would be blamed on the terminal's window and dragged across the
+    // desktop with it.
+    if !owners.is_empty() && stream.parent_pids.contains(&route.pid) && name_match(stream, route) {
+        return true;
+    }
     owners.is_empty() && name_match(stream, route)
 }
 
@@ -401,6 +410,32 @@ Sink #48
         let mut route = Route { pid: "1".into(), ..Default::default() };
         route.captions.insert("abcd".into());
         assert!(!title_match(&stream, &route), "two two-letter strings are not the same tab");
+    }
+
+    #[test]
+    fn a_helper_process_belongs_to_the_window_that_spawned_it() {
+        // Discord plays its sounds from a child of the process that owns the
+        // window, so the window's pid never appears on the stream.
+        let mut stream = Stream { iid: "1".into(), ..Default::default() };
+        stream.pids.insert("222".into());
+        stream.appkeys.insert("discord".into());
+        stream.parent_pids.insert("111".into());
+        let mut route = Route { pid: "111".into(), ..Default::default() };
+        route.appkeys.insert("discord".into());
+        assert!(stream_belongs(&stream, &route, &HashMap::new(), false));
+    }
+
+    #[test]
+    fn a_child_running_a_different_application_is_not_the_parents_audio() {
+        // Without this guard anything launched from a terminal would be blamed on
+        // the terminal's window and dragged across the desktop with it.
+        let mut stream = Stream { iid: "1".into(), ..Default::default() };
+        stream.pids.insert("222".into());
+        stream.appkeys.insert("mpv".into());
+        stream.parent_pids.insert("111".into());
+        let mut route = Route { pid: "111".into(), ..Default::default() };
+        route.appkeys.insert("org.kde.konsole".into());
+        assert!(!stream_belongs(&stream, &route, &HashMap::new(), false));
     }
 
     #[test]

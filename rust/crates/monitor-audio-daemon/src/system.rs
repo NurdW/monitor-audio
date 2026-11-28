@@ -114,7 +114,7 @@ impl Snapshot {
             None => HashMap::new(),
         };
         let streams = match run(&["pactl", "list", "sink-inputs"], log) {
-            Some(text) => snapshot::parse_sink_inputs(&text),
+            Some(text) => with_ancestors(snapshot::parse_sink_inputs(&text)),
             None => Vec::new(),
         };
         let config = config::load_config(&config_path(), log);
@@ -139,6 +139,45 @@ static SNAPSHOT_CACHE: Mutex<Option<(Instant, Arc<Snapshot>)>> = Mutex::new(None
 
 /// A snapshot for a Route call, reused briefly while the desktop reports a burst
 /// of windows. The polling pass uses `Snapshot::gather` and always sees fresh data.
+/// How far up the process tree to look for the process that owns a window.
+///
+/// Eight is generous: a helper sits one or two levels below the application that
+/// spawned it, and anything longer means the chain is not a process tree.
+const MAX_ANCESTORS: usize = 8;
+
+/// Attach each stream's process ancestors so a helper process can be attributed to
+/// the application that spawned it.
+///
+/// A process that has already exited simply has no entry in /proc, which is the
+/// common case for a short notification sound and not worth logging.
+fn with_ancestors(mut streams: Vec<Stream>) -> Vec<Stream> {
+    for stream in streams.iter_mut() {
+        for pid in stream.pids.clone() {
+            let mut current = pid;
+            for _ in 0..MAX_ANCESTORS {
+                match parent_of(&current) {
+                    // Init owns everything, so attributing a stream to it would
+                    // claim the whole desktop.
+                    Some(parent) if parent != "1" && parent != current => {
+                        stream.parent_pids.insert(parent.clone());
+                        current = parent;
+                    }
+                    _ => break,
+                }
+            }
+        }
+    }
+    streams
+}
+
+fn parent_of(pid: &str) -> Option<String> {
+    let status = std::fs::read_to_string(format!("/proc/{}/status", pid)).ok()?;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("PPid:"))
+        .map(|rest| rest.trim().to_string())
+}
+
 pub fn gather_cached(log: Log) -> Arc<Snapshot> {
     let mut cache = match SNAPSHOT_CACHE.lock() {
         Ok(cache) => cache,
